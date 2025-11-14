@@ -1,0 +1,85 @@
+name: Benchmark
+
+# TODO: restrict it to minimum permissions
+# - Created the hosted-runner (ns-benchmark)
+# - For security reasons, we should not use pull_request_target
+# - Use more official dependencies (actions/*)
+
+# on:
+  # pull_request_target:
+  #   types: [labeled]
+
+jobs:
+  benchmark:
+    if: ${{ github.event.label.name == 'benchmark' }}
+    runs-on: ns-benchmark
+    outputs:
+      PR-BENCH-22: ${{ steps.benchmark-pr.outputs.BENCH_RESULT22 }}
+      PR-BENCH-24: ${{ steps.benchmark-pr.outputs.BENCH_RESULT24 }}
+      MAIN-BENCH-22: ${{ steps.benchmark-main.outputs.BENCH_RESULT22 }}
+      MAIN-BENCH-24: ${{ steps.benchmark-main.outputs.BENCH_RESULT24 }}
+    strategy:
+      matrix:
+        node-version: [22, 24]
+    steps:
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: ${{github.event.pull_request.head.ref}}
+          repository: ${{github.event.pull_request.head.repo.full_name}}
+
+      - uses: actions/setup-node@2028fbc5c25fe9cf00d9f06a71cc4710d4507903 # v6.0.0
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Install
+        run: |
+          npm install --ignore-scripts
+
+      - name: Run benchmark
+        id: benchmark-pr
+        run: |
+          # TBD
+          npm run --silent benchmark > ./bench-result.md
+          result=$(awk '/requests in/' ./bench-result.md)
+          echo "BENCH_RESULT${{matrix.node-version}}=$result" >> $GITHUB_OUTPUT
+
+      # master benchmark
+      - uses: actions/checkout@08c6903cd8c0fde910a37f88322edcfb5dd907a8 # v5.0.0
+        with:
+          ref: 'master'
+
+      - name: Install
+        run: |
+          npm install --ignore-scripts
+
+      - name: Run benchmark
+        id: benchmark-main
+        run: |
+          npm run --silent benchmark > ./bench-result.md
+          result=$(awk '/requests in/' ./bench-result.md)
+          echo "BENCH_RESULT${{matrix.node-version}}=$result" >> $GITHUB_OUTPUT
+
+  output-benchmark:
+    needs: [benchmark]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Comment PR
+        uses: thollander/actions-comment-pull-request@24bffb9b452ba05a4f3f77933840a6a841d1b32b # v3.0.1
+        with:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          message: |
+            **Node**: 22
+            **PR**: ${{ needs.benchmark.outputs.PR-BENCH-22 }}
+            **MAIN**: ${{ needs.benchmark.outputs.MAIN-BENCH-22 }}
+
+            ---
+
+            **Node**: 24
+            **PR**: ${{ needs.benchmark.outputs.PR-BENCH-24 }}
+            **MAIN**: ${{ needs.benchmark.outputs.MAIN-BENCH-24 }}
+
+      - uses: actions-ecosystem/action-remove-labels@2ce5d41b4b6aa8503e285553f75ed56e0a40bae0 # v1.3.0
+        with:
+          labels: |
+            benchmark
+          github_token: ${{ secrets.GITHUB_TOKEN }}
